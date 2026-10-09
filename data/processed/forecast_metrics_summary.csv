@@ -1,0 +1,5 @@
+Model,WAPE (%),MAE,RMSE,MAPE (%),Bias (%)
+LightGBM Regressor (ML),14.33,6.815,9.315,18.99,-1.8
+Historical DOW Mean,16.5,7.85,12.072,21.55,0.69
+30-Day Moving Average,22.53,10.716,15.659,29.03,4.45
+Holt-Winters Exponential Smoothing,29.84,14.19,20.57,36.86,-8.79
