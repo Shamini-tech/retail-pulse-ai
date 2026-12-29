@@ -65,7 +65,9 @@ def calculate_eoq(
 def compute_inventory_policy_table(
     items_df: pd.DataFrame,
     forecast_df: pd.DataFrame,
-    service_level_pct: float = 95.0
+    service_level_pct: float = 95.0,
+    forecast_col: str = 'pred_lightgbm',
+    rmse_col: str = 'val_rmse_lgb'
 ) -> pd.DataFrame:
     """
     Builds a full store-item inventory policy configuration table:
@@ -77,12 +79,10 @@ def compute_inventory_policy_table(
     - Economic Order Quantity (EOQ)
     - Max Inventory Level (ROP + EOQ)
     """
-    # Calculate store-item forecast daily statistics over holdout
+    # Forecast demand for the holdout; forecast error from the earlier validation window
     stats = forecast_df.groupby(['store', 'item']).agg(
-        forecast_mean_demand=('pred_lightgbm', 'mean'),
-        forecast_rmse=('pred_lightgbm', lambda p: np.sqrt(np.mean((forecast_df.loc[p.index, 'sales'] - p) ** 2))),
-        actual_mean_demand=('sales', 'mean'),
-        actual_std_demand=('sales', 'std')
+        forecast_mean_demand=(forecast_col, 'mean'),
+        forecast_rmse=(rmse_col, 'first')
     ).reset_index()
     
     # Merge item parameters

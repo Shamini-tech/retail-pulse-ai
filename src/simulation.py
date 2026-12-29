@@ -119,8 +119,15 @@ def run_policy_comparison_simulation(
     # Build policy parameters
     opt_policy_df = compute_inventory_policy_table(items_df, forecast_eval_df, service_level_pct)
     
+    # Middle policy: same safety stock and EOQ rules, but with the simple day-of-week forecast
+    simple_policy_df = compute_inventory_policy_table(
+        items_df, forecast_eval_df, service_level_pct,
+        forecast_col='pred_naive_dow_mean', rmse_col='val_rmse_naive'
+    )
+    
     naive_results_list = []
     opt_results_list = []
+    simple_results_list = []
     
     # Store aggregated timeseries for visualization
     dates = sorted(forecast_eval_df['date'].unique())
@@ -204,6 +211,24 @@ def run_policy_comparison_simulation(
         }
         opt_results_list.append(res_opt_summary)
         
+        # Run simple forecast + EOQ
+        simple_row = simple_policy_df[(simple_policy_df['store'] == store_id) & (simple_policy_df['item'] == item_id)].iloc[0]
+        res_simple = simulate_store_item_inventory(
+            daily_demand_series=demand_arr,
+            lead_time_days=lead_time,
+            reorder_point=simple_row['reorder_point'],
+            order_quantity=simple_row['eoq'],
+            initial_inventory=init_stock,
+            daily_holding_cost=daily_h,
+            order_cost=order_s,
+            stockout_penalty=penalty_p
+        )
+        simple_results_list.append({
+            'store': store_id, 'item': item_id, 'policy': 'Simple forecast + EOQ',
+            'rop': simple_row['reorder_point'], 'order_qty': simple_row['eoq'],
+            **{k: v for k, v in res_simple.items() if k != 'time_series'}
+        })
+        
         # Aggregate time series
         daily_agg_naive['on_hand'] += res_naive['time_series']['on_hand']
         daily_agg_naive['demand'] += res_naive['time_series']['demand']
@@ -244,6 +269,19 @@ def run_policy_comparison_simulation(
         }
     ])
     
+    simple_df = pd.DataFrame(simple_results_list)
+    metrics_comp.loc[2] = {
+        'Policy': f'Simple forecast + EOQ @ {service_level_pct}% SL',
+        'Total Cost ($)': round(simple_df['total_cost'].sum(), 2),
+        'Holding Cost ($)': round(simple_df['holding_cost'].sum(), 2),
+        'Ordering Cost ($)': round(simple_df['ordering_cost'].sum(), 2),
+        'Stockout Penalty ($)': round(simple_df['stockout_cost'].sum(), 2),
+        'Fill Rate (%)': round((simple_df['total_sales'].sum() / simple_df['total_demand'].sum()) * 100, 2),
+        'Cycle Service Level (%)': round(simple_df['service_level_pct'].mean(), 2),
+        'Total Stockout Units': int(simple_df['total_lost_sales'].sum()),
+        'Avg Daily On-Hand Inventory': round(simple_df['avg_on_hand'].sum(), 1)
+    }
+    
     # Calculate Savings & Delta
     naive_cost = metrics_comp.loc[0, 'Total Cost ($)']
     opt_cost = metrics_comp.loc[1, 'Total Cost ($)']
@@ -257,7 +295,7 @@ def run_policy_comparison_simulation(
         'daily_agg_opt': pd.DataFrame(daily_agg_opt)
     }
     
-    detailed_df = pd.concat([naive_df, opt_df], ignore_index=True)
+    detailed_df = pd.concat([naive_df, opt_df, simple_df], ignore_index=True)
     return metrics_comp, detailed_df, comparison_meta
 
 def evaluate_service_level_cost_frontier(

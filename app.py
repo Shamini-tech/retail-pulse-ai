@@ -163,7 +163,7 @@ st.sidebar.info("💡 **Tech Stack**: LightGBM, Statsmodels, SciPy, Pandas, Plot
 # ==========================================
 if menu_choice == "📊 Executive KPI Dashboard":
     st.title("📊 Executive Summary & Performance KPIs")
-    st.markdown("Overview of demand forecasting accuracy, operational inventory costs, stockout reduction, and bottom-line dollar savings.")
+    st.markdown("Demand forecasting accuracy and simulated inventory costs on generated data.")
     
     # Financial metrics calculations
     naive_cost = data['comp'].loc[0, 'Total Cost ($)']
@@ -173,7 +173,6 @@ if menu_choice == "📊 Executive KPI Dashboard":
     
     naive_stockouts = data['comp'].loc[0, 'Total Stockout Units']
     opt_stockouts = data['comp'].loc[1, 'Total Stockout Units']
-    stockout_reduction_pct = ((naive_stockouts - opt_stockouts) / (naive_stockouts + 1e-6)) * 100.0
     
     best_wape = data['metrics'].loc[0, 'WAPE (%)']
     best_model = data['metrics'].loc[0, 'Model']
@@ -199,9 +198,9 @@ if menu_choice == "📊 Executive KPI Dashboard":
     with col3:
         st.markdown(f"""
         <div class="metric-card">
-            <div class="metric-title">Stockout Elimination</div>
-            <div class="metric-value">{stockout_reduction_pct:.1f}%</div>
-            <div class="metric-delta-positive">Lost units: {naive_stockouts:,} → {opt_stockouts:,}</div>
+            <div class="metric-title">Stockout Units</div>
+            <div class="metric-value">{opt_stockouts:,}</div>
+            <div class="metric-delta-negative">Baseline: {naive_stockouts:,}</div>
         </div>
         """, unsafe_allow_html=True)
     with col4:
@@ -218,7 +217,7 @@ if menu_choice == "📊 Executive KPI Dashboard":
     # Executive Highlights
     st.markdown(f"""
     <div class="highlight-box">
-        <strong>Executive Takeaway:</strong> Transitioning from rule-of-thumb restocking to a <strong>LightGBM Forecast-Driven ROP + EOQ Inventory Policy</strong> unlocks <strong>${savings_val:,.2f} in 90-day operational savings ({savings_pct:.1f}%)</strong> across 10 stores while simultaneously boosting order fill rate to <strong>{data['comp'].loc[1, 'Fill Rate (%)']:.2f}%</strong>.
+        <strong>Executive Takeaway:</strong> The forecast-driven ROP + EOQ policy costs <strong>${savings_val:,.0f} less over 90 days ({savings_pct:.1f}%)</strong> than the rule of thumb, mainly by ordering less often. The trade-off is more lost units: <strong>{opt_stockouts:,}</strong> against {naive_stockouts:,}.
     </div>
     """, unsafe_allow_html=True)
     
@@ -423,8 +422,8 @@ elif menu_choice == "📦 Inventory Policy Optimizer":
     item_meta = data['items'][data['items']['item_id'] == selected_item].iloc[0]
     sub_eval = data['eval'][(data['eval']['store'] == selected_store) & (data['eval']['item'] == selected_item)]
     
-    daily_mean = sub_eval['sales'].mean()
-    rmse_val = np.sqrt(np.mean((sub_eval['sales'] - sub_eval['pred_lightgbm']) ** 2))
+    daily_mean = sub_eval['pred_lightgbm'].mean()
+    rmse_val = sub_eval['val_rmse_lgb'].iloc[0]
     lead_time = int(item_meta['lead_time_days'])
     order_cost = float(item_meta['order_cost'])
     daily_h = float(item_meta['daily_holding_cost'])
@@ -475,7 +474,7 @@ elif menu_choice == "🎲 90-Day Simulation & Comparison":
     
     st.markdown(f"""
     <div class="highlight-box">
-        🎉 <strong>Optimization Advantage:</strong> The Forecast-Driven Optimized Policy achieves <strong>${savings:,.2f} lower operating cost ({pct_save:.1f}% savings)</strong> and slashes stockout incidents by <strong>{data['comp'].loc[0, 'Total Stockout Units'] - data['comp'].loc[1, 'Total Stockout Units']:,} units</strong>.
+        <strong>Trade-off:</strong> The forecast-driven policy costs <strong>${savings:,.0f} less ({pct_save:.1f}%)</strong> than the rule of thumb, with {data['comp'].loc[1, 'Total Stockout Units']:,} lost units against {data['comp'].loc[0, 'Total Stockout Units']:,}.
     </div>
     """, unsafe_allow_html=True)
     
@@ -494,9 +493,9 @@ elif menu_choice == "🎲 90-Day Simulation & Comparison":
             x=data['comp']['Policy'], y=data['comp']['Fill Rate (%)'],
             text=data['comp']['Fill Rate (%)'].apply(lambda x: f"{x:.2f}%"),
             textposition='auto',
-            marker_color=['#94A3B8', '#10B981']
+            marker_color=['#94A3B8', '#10B981', '#3B82F6']
         ))
-        fig_fr.update_layout(template="plotly_white", yaxis_range=[85, 100], height=320)
+        fig_fr.update_layout(template="plotly_white", yaxis_range=[98, 100], height=320)
         st.plotly_chart(fig_fr, use_container_width=True)
         
     with sim_col2:
@@ -505,7 +504,7 @@ elif menu_choice == "🎲 90-Day Simulation & Comparison":
             x=data['comp']['Policy'], y=data['comp']['Total Stockout Units'],
             text=data['comp']['Total Stockout Units'].apply(lambda x: f"{x:,}"),
             textposition='auto',
-            marker_color=['#EF4444', '#10B981']
+            marker_color=['#94A3B8', '#10B981', '#3B82F6']
         ))
         fig_so.update_layout(template="plotly_white", height=320)
         st.plotly_chart(fig_so, use_container_width=True)
@@ -576,7 +575,7 @@ elif menu_choice == "📑 Assumptions & Managerial Takeaways":
     with col_a:
         st.subheader("📋 Documented Model Assumptions")
         st.markdown("""
-        1. **Demand Distribution**: Stochastic customer demand modeled with negative binomial overdispersion and realistic holiday/day-of-week seasonality.
+        1. **Demand Distribution**: Generated (synthetic) customer demand modeled with negative binomial overdispersion and realistic holiday/day-of-week seasonality.
         2. **Replenishment Lead Time**: Deterministic supplier lead time per SKU (2 to 14 days) based on supplier SLAs.
         3. **Inventory Review Policy**: Continuous review $(s, Q)$ policy where orders are triggered immediately upon inventory position dropping to or below $ROP$.
         4. **Cost Parameters**:

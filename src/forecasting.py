@@ -100,13 +100,12 @@ def generate_time_series_features(df: pd.DataFrame) -> pd.DataFrame:
     for lag in lags:
         df[f'sales_lag_{lag}'] = df.groupby(['store', 'item'])['sales'].shift(lag)
         
-    # Fast rolling statistics over lag 90
-    df['rolling_mean_7'] = df['sales_lag_90'].rolling(7, min_periods=1).mean()
-    df['rolling_mean_14'] = df['sales_lag_90'].rolling(14, min_periods=1).mean()
-    df['rolling_mean_30'] = df['sales_lag_90'].rolling(30, min_periods=1).mean()
-    df['rolling_std_30'] = df['sales_lag_90'].rolling(30, min_periods=1).std().fillna(0)
-    df['rolling_max_30'] = df['sales_lag_90'].rolling(30, min_periods=1).max()
-    df['rolling_min_30'] = df['sales_lag_90'].rolling(30, min_periods=1).min()
+    # Rolling statistics over the 90-day lag, computed within each store-item series
+    past = df.groupby(['store', 'item'])['sales_lag_90']
+    for name, window, stat in [('mean', 7, 'mean'), ('mean', 14, 'mean'), ('mean', 30, 'mean'),
+                               ('std', 30, 'std'), ('max', 30, 'max'), ('min', 30, 'min')]:
+        df[f'rolling_{name}_{window}'] = past.transform(lambda x: getattr(x.rolling(window, min_periods=1), stat)())
+    df['rolling_std_30'] = df['rolling_std_30'].fillna(0)
     
     return df
 
@@ -232,8 +231,8 @@ def fit_predict_lightgbm(full_df: pd.DataFrame, holdout_days: int = 90) -> Tuple
     
     # LightGBM Dataset & Model params
     params = {
-        'objective': 'regression_l1', # MAE objective aligns well with demand inventory optimization
-        'metric': 'mae',
+        'objective': 'regression',  # predicts mean demand, which the reorder point needs
+        'metric': 'rmse',
         'boosting_type': 'gbdt',
         'n_estimators': 350,
         'learning_rate': 0.05,
@@ -267,6 +266,22 @@ def fit_predict_lightgbm(full_df: pd.DataFrame, holdout_days: int = 90) -> Tuple
     
     return test_data, model, importances, metrics
 
+def validation_errors(demand_df: pd.DataFrame, holdout_days: int = 90) -> pd.DataFrame:
+    """
+    RMSE per store-item on the 90 days BEFORE the holdout, using models that only see earlier data.
+    Safety stock is sized from these errors, so nothing from the holdout leaks into the policy.
+    """
+    cutoff = demand_df['date'].max() - pd.Timedelta(days=holdout_days - 1)
+    history = demand_df[demand_df['date'] < cutoff]
+    train_df, valid_df = train_test_split_90d(history, holdout_days)
+    naive = fit_predict_naive_baselines(train_df, valid_df)
+    lgb_valid = fit_predict_lightgbm(history, holdout_days)[0]
+    merged = naive.merge(lgb_valid[['store', 'item', 'date', 'pred_lightgbm']], on=['store', 'item', 'date'])
+    merged['sq_lgb'] = (merged['sales'] - merged['pred_lightgbm']) ** 2
+    merged['sq_naive'] = (merged['sales'] - merged['pred_naive_dow_mean']) ** 2
+    errors = merged.groupby(['store', 'item'])[['sq_lgb', 'sq_naive']].mean() ** 0.5
+    return errors.rename(columns={'sq_lgb': 'val_rmse_lgb', 'sq_naive': 'val_rmse_naive'}).reset_index()
+
 def run_all_forecasting_models(demand_df: pd.DataFrame, holdout_days: int = 90) -> Tuple[pd.DataFrame, pd.DataFrame, Any, pd.DataFrame]:
     """
     Runs all models (Naive Baselines, Holt-Winters, LightGBM) on the 90-day holdout dataset.
@@ -289,6 +304,8 @@ def run_all_forecasting_models(demand_df: pd.DataFrame, holdout_days: int = 90) 
     
     # Merge predictions
     eval_df = eval_df.merge(lgb_eval[['store', 'item', 'date', 'pred_lightgbm']], on=['store', 'item', 'date'], how='left')
+    
+    eval_df = eval_df.merge(validation_errors(demand_df, holdout_days), on=['store', 'item'], how='left')
     
     # Compute metrics for all models
     models_dict = {

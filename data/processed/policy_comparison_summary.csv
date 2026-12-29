@@ -1,3 +1,4 @@
 Policy,Total Cost ($),Holding Cost ($),Ordering Cost ($),Stockout Penalty ($),Fill Rate (%),Cycle Service Level (%),Total Stockout Units,Avg Daily On-Hand Inventory
-Naive Baseline (Fixed Heuristic),690318.98,111386.87,570690.0,8242.11,99.97,99.91,601,132791.9
-Optimized Policy (LightGBM + EOQ @ 95.0% SL),442463.81,176342.57,183620.0,82501.24,99.77,99.61,4874,286901.8
+Naive Baseline (Fixed Heuristic),690100.98,111387.71,570540.0,8173.27,99.97,99.91,590,132794.3
+Optimized Policy (LightGBM + EOQ @ 95.0% SL),434855.81,178641.67,183340.0,72874.14,99.81,99.66,4140,290500.6
+Simple forecast + EOQ @ 95.0% SL,396193.35,187789.11,182425.0,25979.24,99.92,99.84,1706,301299.0
